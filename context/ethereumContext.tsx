@@ -5,13 +5,13 @@ import React, { createContext, useEffect, useState, useRef } from 'react'
 import { Block } from '@ethereumjs/block'
 import { Common, Chain } from '@ethereumjs/common'
 import { HardforkConfig } from '@ethereumjs/common/src/types'
-import { TypedTransaction, TxData, Transaction } from '@ethereumjs/tx'
-import { VM } from '@ethereumjs/vm'
 import { RunState, InterpreterStep } from '@ethereumjs/evm/dist/interpreter'
+import { EvmError } from '@ethereumjs/evm/src/exceptions'
 import { Opcode } from '@ethereumjs/evm/src/opcodes'
 import { getActivePrecompiles } from '@ethereumjs/evm/src/precompiles'
-import { EvmError } from '@ethereumjs/evm/src/exceptions'
+import { TypedTransaction, TxData, Transaction } from '@ethereumjs/tx'
 import { Address, Account } from '@ethereumjs/util'
+import { VM } from '@ethereumjs/vm'
 //
 import OpcodesMeta from 'opcodes.json'
 import PrecompiledMeta from 'precompiled.json'
@@ -138,8 +138,9 @@ export const EthereumProvider: React.FC<{}> = ({ children }) => {
   >()
   const [vmError, setVmError] = useState<string | undefined>()
 
-  const nextStepFunction = useRef<Function>()
+  const nextStepFunction = useRef<() => void>()
   const isExecutionPaused = useRef(true)
+  const initialization = useRef(0)
   const breakpointIds = useRef<number[]>([])
 
   useEffect(() => {
@@ -155,12 +156,20 @@ export const EthereumProvider: React.FC<{}> = ({ children }) => {
     chainId?: Chain,
     fork?: string,
   ) => {
-    common = new Common({
+    const version = ++initialization.current
+    const nextCommon = new Common({
       chain: Chain.Mainnet,
       hardfork: fork || CURRENT_FORK,
     })
 
-    vm = await VM.create({ common })
+    const nextVm = await VM.create({ common: nextCommon })
+    await _setupAccount(nextVm)
+    if (version !== initialization.current) {
+      return
+    }
+
+    common = nextCommon
+    vm = nextVm
 
     if (!skipChainsLoading) {
       _loadChainAndForks(common)
@@ -169,9 +178,7 @@ export const EthereumProvider: React.FC<{}> = ({ children }) => {
     _loadOpcodes()
     _loadPrecompiled()
     _setupStateManager()
-    _setupAccount()
-
-    vm.evm.events!.on(
+    vm.evm.events?.on(
       'step',
       (e: InterpreterStep, contFunc: ((result?: any) => void) | undefined) => {
         _stepInto(e, contFunc)
@@ -230,7 +237,10 @@ export const EthereumProvider: React.FC<{}> = ({ children }) => {
    * @param byteCode The contract bytecode.
    */
   const loadInstructions = (byteCode: string) => {
-    const opcodes = vm.evm.getActiveOpcodes!()
+    const opcodes = vm.evm.getActiveOpcodes?.()
+    if (!opcodes) {
+      return
+    }
     const instructions: IInstruction[] = []
 
     for (let i = 0; i < byteCode.length; i += 2) {
@@ -274,11 +284,19 @@ export const EthereumProvider: React.FC<{}> = ({ children }) => {
     value: bigint,
     data: string,
   ) => {
-    vm.stateManager.putContractCode(
-      contractAddress,
-      Buffer.from(byteCode, 'hex'),
-    )
-    startTransaction(await transactionData(data, value, contractAddress))
+    setIsExecuting(true)
+    setVmError(undefined)
+    try {
+      await vm.stateManager.putContractCode(
+        contractAddress,
+        Buffer.from(byteCode, 'hex'),
+      )
+      const tx = await transactionData(data, value, contractAddress)
+      await startTransaction(tx)
+    } catch (error) {
+      setVmError(error instanceof Error ? error.message : String(error))
+      setIsExecuting(false)
+    }
   }
 
   /**
@@ -382,21 +400,11 @@ export const EthereumProvider: React.FC<{}> = ({ children }) => {
    * Runs the next EVM execution.
    */
   const nextExecution = () => {
-    // FIXME: Instead of allowing to get into exception,
-    // prevent from executing when all instructions have been completed.
-    try {
-      if (nextStepFunction.current) {
-        nextStepFunction.current()
-      }
-    } catch (_e) {
-      const error = _e as Error
-
-      if (error.message.match(/Callback was already called/i)) {
-        return
-      }
-
-      throw error
-    }
+    // A step callback may be invoked only once. Clear it before resuming
+    // so a synchronous next step can safely install its own callback.
+    const resume = nextStepFunction.current
+    nextStepFunction.current = undefined
+    resume?.()
   }
 
   const _loadChainAndForks = (common: Common) => {
@@ -467,7 +475,7 @@ export const EthereumProvider: React.FC<{}> = ({ children }) => {
   const _loadOpcodes = () => {
     const opcodes: IReferenceItem[] = []
 
-    vm.evm.getActiveOpcodes!().forEach((op: Opcode) => {
+    vm.evm.getActiveOpcodes?.().forEach((op: Opcode) => {
       const opcode = extractDocFromOpcode(op)
 
       opcode.minimumFee = parseInt(
@@ -508,7 +516,7 @@ export const EthereumProvider: React.FC<{}> = ({ children }) => {
 
   function traceMethodCalls(obj: any) {
     const handler = {
-      get(target: any, propKey: any, receiver: any) {
+      get(target: any, propKey: any) {
         const origMethod = target[propKey]
         return (...args: any[]) => {
           const result = origMethod.apply(target, args)
@@ -531,14 +539,14 @@ export const EthereumProvider: React.FC<{}> = ({ children }) => {
   // respectively AFTER applying the original methods.
   // This is necessary in order to handle storage operations easily.
   const _setupStateManager = () => {
-    var proxyStateManager = traceMethodCalls(vm.evm.eei)
+    const proxyStateManager = traceMethodCalls(vm.evm.eei)
     vm.evm.eei.putContractStorage = proxyStateManager.putContractStorage
     vm.evm.eei.clearContractStorage = proxyStateManager.clearContractStorage
 
     storageMemory.clear()
   }
 
-  const _setupAccount = () => {
+  const _setupAccount = async ({ stateManager }: VM) => {
     // Add a fake account
     const accountData = {
       nonce: 2,
@@ -548,11 +556,11 @@ export const EthereumProvider: React.FC<{}> = ({ children }) => {
       nonce: 0,
       balance: 0,
     }
-    vm.stateManager.putAccount(
+    await stateManager.putAccount(
       accountAddress,
       Account.fromAccountData(accountData),
     )
-    vm.stateManager.putAccount(
+    await stateManager.putAccount(
       contractAddress,
       Account.fromAccountData(contractData),
     )
@@ -667,7 +675,7 @@ export const EthereumProvider: React.FC<{}> = ({ children }) => {
       totalGas: totalGasSpent.toString(),
       memory: fromBuffer(memory),
       storage,
-      currentGas: currentGas ? currentGas.toString() : undefined,
+      currentGas: currentGas?.toString(),
       returnValue: returnValue ? returnValue.toString('hex') : undefined,
     })
   }
