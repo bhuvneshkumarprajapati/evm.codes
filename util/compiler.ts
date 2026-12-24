@@ -17,13 +17,30 @@ export const getTargetEvmVersion = (forkName: string | undefined) => {
     return 'homestead'
   }
   if (forkName === 'muirGlacier') {
-    return 'berlin'
+    return 'istanbul'
   }
   if (forkName && ['arrowGlacier', 'grayGlacier', 'merge'].includes(forkName)) {
     return 'london'
   }
   return forkName
 }
+
+/** Interfaces and abstract contracts do not produce deployment bytecode. */
+export const getDeployableContracts = (output: {
+  contracts?: {
+    web?: Record<
+      string,
+      { evm: { bytecode: { object: string } }; abi: unknown }
+    >
+  }
+}) =>
+  Object.entries(output.contracts?.web ?? {})
+    .filter(([, contract]) => contract.evm.bytecode.object.length > 0)
+    .map(([name, contract]) => ({
+      name,
+      code: contract.evm.bytecode.object,
+      abi: contract.abi,
+    }))
 
 function toHexString(number: string, byteSize: number): string {
   let parsedNumber = null
