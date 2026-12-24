@@ -655,34 +655,15 @@ export const findMatchingForkName = (
   forkNames: string[],
   selectedFork: HardforkConfig | undefined,
 ) => {
-  // get all known forks mapped to a block number
-  const knownForksWithBlocks = forks.reduce(
-    (res: { [forkName: string]: number }, fork: HardforkConfig) => {
-      if (fork.block) {
-        res[fork.name] = fork.block
-      }
-      return res
-    },
-    {},
+  // Common supplies forks in activation order. Block numbers alone cannot
+  // distinguish Constantinople from Petersburg, which share a block.
+  const selectedIndex = forks.findIndex(
+    (fork) => fork.name === selectedFork?.name,
   )
-
-  // filter all forks with block number below or equal to the selected,
-  // sort in descending order and pick the first found
-  let foundFork: string = forkNames
-    .filter(
-      (forkName) =>
-        knownForksWithBlocks[forkName] <= (selectedFork?.block || 0),
-    )
-    .sort((a, b) => knownForksWithBlocks[b] - knownForksWithBlocks[a])[0]
-
-  // NOTE: Petersburg and Constantinople have the same block number & hash,
-  // so when both are present, Constantinople is picked, so this handles it.
-  if (
-    selectedFork?.name === 'petersburg' &&
-    forkNames.includes(selectedFork?.name)
-  ) {
-    foundFork = selectedFork?.name
+  for (let i = selectedIndex; i >= 0; i--) {
+    if (forkNames.includes(forks[i].name)) {
+      return forks[i].name
+    }
   }
-
-  return foundFork
+  return undefined
 }
