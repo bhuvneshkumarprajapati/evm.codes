@@ -17,7 +17,7 @@ type Props = {
   itemDoc: IItemDoc
   referenceItem: IReferenceItem
   gasDocs: IGasDoc
-  dynamicFeeForkName: string
+  dynamicFeeForkName?: string
 }
 
 const docComponents = {
