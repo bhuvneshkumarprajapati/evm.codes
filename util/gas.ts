@@ -70,6 +70,10 @@ function addressAccessCost(common: Common, inputs: any): BN {
   }
 }
 
+// A write earlier in this transaction already warmed the slot.
+export const isDirtySlot = (inputs: { [key: string]: string | undefined }) =>
+  inputs.currentValue !== inputs.originalValue
+
 function sstoreCost(common: Common, inputs: any): BN {
   if (common.hardfork() === 'constantinople') {
     if (inputs.newValue === inputs.currentValue) {
@@ -242,7 +246,7 @@ export const calculateDynamicRefund = (
           }
           if (inputs.newValue === inputs.originalValue) {
             if (inputs.originalValue === '0') {
-              if (common.gteHardfork('berlin') && inputs.cold !== '1') {
+              if (common.gteHardfork('berlin')) {
                 result
                   .iaddn(
                     Number(common.param('gasPrices', 'sstoreInitGasEIP2200')),
@@ -254,7 +258,7 @@ export const calculateDynamicRefund = (
                 )
               }
             } else {
-              if (common.gteHardfork('berlin') && inputs.cold !== '1') {
+              if (common.gteHardfork('berlin')) {
                 result
                   .iaddn(Number(common.param('gasPrices', 'sstoreReset')))
                   .isubn(Number(common.param('gasPrices', 'coldsload')))
@@ -380,7 +384,11 @@ export const calculateOpcodeDynamicFee = (
     case '55': {
       result = sstoreCost(common, inputs)
 
-      if (common.gteHardfork('berlin') && inputs.cold === '1') {
+      if (
+        common.gteHardfork('berlin') &&
+        inputs.cold === '1' &&
+        !isDirtySlot(inputs)
+      ) {
         result.iaddn(Number(common.param('gasPrices', 'coldsload')))
       }
       break
