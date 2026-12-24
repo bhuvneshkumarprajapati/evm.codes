@@ -32,20 +32,37 @@ export const SettingsProvider: React.FC<{}> = ({ children }) => {
   }
 
   const setSetting = (key: string, value: any) => {
-    const newSettings = {
-      ...settings,
+    setSettings((previous: Record<string, unknown>) => ({
+      ...previous,
       [key]: value,
-    }
-
-    localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(newSettings))
-    setSettings(newSettings)
+    }))
   }
 
   useEffect(() => {
-    const current = localStorage.getItem(LOCAL_SETTINGS_KEY)
-    setSettings(current ? JSON.parse(current) : {})
+    try {
+      const current = localStorage.getItem(LOCAL_SETTINGS_KEY)
+      const saved = current ? JSON.parse(current) : null
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+        setSettings((previous: Record<string, unknown>) => ({
+          ...saved,
+          ...previous,
+        }))
+      }
+    } catch {
+      // Invalid or unavailable storage should not prevent the app loading.
+    }
     setSettingsLoaded(true)
   }, [])
+
+  useEffect(() => {
+    if (settingsLoaded) {
+      try {
+        localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(settings))
+      } catch {
+        // Keep the current session usable when storage is blocked or full.
+      }
+    }
+  }, [settings, settingsLoaded])
 
   return (
     <SettingsContext.Provider

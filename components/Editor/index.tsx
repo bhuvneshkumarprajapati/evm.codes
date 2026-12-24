@@ -11,7 +11,7 @@ import React, {
 } from 'react'
 
 import { bufferToHex } from '@ethereumjs/util'
-import { encode, decode } from '@kunigi/string-compression'
+import { encode } from '@kunigi/string-compression'
 import cn from 'classnames'
 import copy from 'copy-to-clipboard'
 import { useRouter } from 'next/router'
@@ -29,6 +29,7 @@ import {
   getMnemonicFromBytecode,
   getBytecodeLinesFromInstructions,
 } from 'util/compiler'
+import { isCodeType, readSharedCode } from 'util/share'
 import {
   codeHighlight,
   isEmpty,
@@ -209,31 +210,41 @@ const Editor = ({ readOnly = false }: Props) => {
   )
 
   useEffect(() => {
+    if (!settingsLoaded || !router.isReady) {
+      return
+    }
     const query = router.query
 
-    if ('callValue' in query && 'unit' in query) {
-      setCallValue(query.callValue as string)
-      setUnit(query.unit as string)
+    if (
+      typeof query.callValue === 'string' &&
+      Object.values(ValueUnit).some((unit) => unit === query.unit) &&
+      typeof query.unit === 'string'
+    ) {
+      setCallValue(query.callValue)
+      setUnit(query.unit)
     }
 
-    if ('callData' in query) {
-      setCallData(query.callData as string)
+    if (typeof query.callData === 'string') {
+      setCallData(query.callData)
     }
 
-    if ('codeType' in query && 'code' in query) {
-      setCodeType(query.codeType as string)
-      setCode(JSON.parse('{"a":' + decode(query.code as string) + '}').a)
+    const shared = readSharedCode(query.codeType, query.code)
+    if (shared) {
+      setCodeType(shared.codeType)
+      setCode(shared.source)
     } else {
-      const initialCodeType: CodeType =
-        getSetting(Setting.EditorCodeType) || CodeType.Yul
-
+      const saved = getSetting(Setting.EditorCodeType)
+      const initialCodeType = isCodeType(saved) ? saved : CodeType.Yul
       setCodeType(initialCodeType)
       setCode(examples[initialCodeType][0])
+      if (query.code !== undefined) {
+        log('Unable to read shared code. Loaded an example instead.', 'error')
+      }
     }
 
-    if ('fork' in query) {
-      onForkChange(query.fork as string)
-      setSetting(Setting.VmFork, query.fork as string)
+    if (typeof query.fork === 'string') {
+      onForkChange(query.fork)
+      setSetting(Setting.VmFork, query.fork)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settingsLoaded && router.isReady])
