@@ -9,6 +9,7 @@
     "dev": "next dev",
     "lint": "eslint --ext js,jsx,ts,tsx .",
     "lint:package": "sort-package-json",
+    "test": "tsc -p tests && cd build && node --test",
     "typecheck": "tsc --pretty"
   },
   "dependencies": {
