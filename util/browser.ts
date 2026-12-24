@@ -9,3 +9,13 @@ export const getAbsoluteURL = (path = '') => {
     : 'http://localhost:3000'
   return baseURL + path
 }
+
+export const referenceHref = (
+  isPrecompiled: boolean,
+  opcodeOrAddress: string,
+  fork?: string,
+) => {
+  const path = isPrecompiled ? '/precompiled' : '/'
+  const query = fork ? '?fork=' + encodeURIComponent(fork) : ''
+  return path + query + '#' + opcodeOrAddress
+}

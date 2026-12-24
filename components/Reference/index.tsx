@@ -23,6 +23,7 @@ import {
 } from 'context/ethereumContext'
 import { SettingsContext, Setting } from 'context/settingsContext'
 
+import { referenceHref } from 'util/browser'
 import { findMatchingForkName } from 'util/gas'
 
 import { Button, Icon } from 'components/ui'
@@ -247,11 +248,11 @@ const ReferenceTable = ({
                       <div className="flex items-center flex-wrap">
                         {cell.column.id === 'opcodeOrAddress' && (
                           <Link
-                            href={
-                              isPrecompiled
-                                ? `/precompiled#${opcodeOrAddress}?fork=${selectedFork?.name}`
-                                : `/#${opcodeOrAddress}?fork=${selectedFork?.name}`
-                            }
+                            href={referenceHref(
+                              isPrecompiled,
+                              opcodeOrAddress,
+                              selectedFork?.name,
+                            )}
                             passHref
                           >
                             <a className="underline font-mono">
