@@ -214,23 +214,15 @@ function callCost(common: Common, inputs: CallInputs): BN {
   const argsSize = new BN(inputs.argsSize)
   const retOffset = new BN(inputs.retOffset)
   const retSize = new BN(inputs.retSize)
-  let result = null
-
-  if (argsOffset.add(argsSize).gt(retOffset.add(retSize))) {
-    result = memoryExtensionCost(
-      argsOffset,
-      argsSize,
-      new BN(inputs.memorySize),
-      common,
-    )
-  } else {
-    result = memoryExtensionCost(
-      retOffset,
-      retSize,
-      new BN(inputs.memorySize),
-      common,
-    )
-  }
+  // Empty ranges never expand memory, regardless of their offsets.
+  const argsEnd = argsSize.isZero() ? argsSize : argsOffset.add(argsSize)
+  const retEnd = retSize.isZero() ? retSize : retOffset.add(retSize)
+  const result = memoryExtensionCost(
+    new BN(0),
+    BN.max(argsEnd, retEnd),
+    new BN(inputs.memorySize),
+    common,
+  )
 
   result.iadd(new BN(inputs.executionCost))
 
