@@ -1,12 +1,14 @@
 import { useEffect, useState, useContext } from 'react'
 
-import { Common } from '@ethereumjs/common'
-import debounce from 'lodash.debounce'
 import { IReferenceItem } from 'types'
 
 import { EthereumContext } from 'context/ethereumContext'
 
-import { calculateDynamicFee, calculateDynamicRefund } from 'util/gas'
+import {
+  calculateDynamicFee,
+  calculateDynamicRefund,
+  isDirtySlot,
+} from 'util/gas'
 
 import { Input, Radio, Icon } from 'components/ui'
 import { H2 } from 'components/ui/Doc'
@@ -28,52 +30,35 @@ const DynamicFee = ({ referenceItem, fork }: Props) => {
 
   const { common } = useContext(EthereumContext)
   const [inputs, setInputs] = useState<InputValue | undefined>()
-  const [disabled, setDisabled] = useState<Set<string>>(new Set())
+  const coldDisabled =
+    referenceItem.opcodeOrAddress === '55' &&
+    common?.gteHardfork('berlin') &&
+    inputs &&
+    isDirtySlot(inputs)
   const [gasCost, setGasCost] = useState('0')
   const [gasRefund, setGasRefund] = useState('0')
   const [canRefund, setCanRefund] = useState(false)
 
-  const handleCompute = debounce((inputs) => {
-    if (common) {
+  useEffect(() => {
+    if (!common || !inputs) {
+      return
+    }
+
+    const timer = setTimeout(() => {
       try {
-        setDisabled(calculateDisabledInputs(referenceItem, common, inputs))
-        const updatedInputs = { ...inputs }
-        for (const key in disabled.values()) {
-          updatedInputs[key] = '0'
-        }
-
-        setGasCost(calculateDynamicFee(referenceItem, common, updatedInputs))
-
-        const refund = calculateDynamicRefund(
-          referenceItem,
-          common,
-          updatedInputs,
-        )
-        if (refund != null) {
-          setCanRefund(true)
+        setGasCost(calculateDynamicFee(referenceItem, common, inputs))
+        const refund = calculateDynamicRefund(referenceItem, common, inputs)
+        setCanRefund(refund !== null)
+        if (refund !== null) {
           setGasRefund(refund)
-        } else {
-          setCanRefund(false)
         }
       } catch (error) {
         console.error(error)
       }
-    }
-  }, debounceTimeout)
+    }, debounceTimeout)
 
-  const calculateDisabledInputs = (
-    opcode: IReferenceItem,
-    common: Common,
-    inputs: any,
-  ) => {
-    if (opcode.opcodeOrAddress === '55' && common.gteHardfork('berlin')) {
-      if (inputs.currentValue !== inputs.originalValue) {
-        return new Set(['cold'])
-      }
-    }
-
-    return new Set([])
-  }
+    return () => clearTimeout(timer)
+  }, [common, inputs, referenceItem])
 
   // Initialize inputs with default keys & values
   useEffect(() => {
@@ -82,9 +67,7 @@ const DynamicFee = ({ referenceItem, fork }: Props) => {
       inputValues[key] = '0' // false for boolean, zero for numbers
     })
     setInputs(inputValues)
-    handleCompute(inputValues)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dynamicFee])
+  }, [forkInputs])
 
   const handleChange = (key: string, value: string) => {
     const newInputs = {
@@ -92,7 +75,6 @@ const DynamicFee = ({ referenceItem, fork }: Props) => {
       [key]: value,
     }
     setInputs(newInputs)
-    handleCompute(newInputs)
   }
 
   if (!forkInputs || !inputs) {
@@ -108,6 +90,7 @@ const DynamicFee = ({ referenceItem, fork }: Props) => {
       <div className="bg-indigo-100 dark:bg-black-500 p-4 rounded shadow">
         {Object.keys(forkInputs).map((key: string) => {
           const input = forkInputs[key]
+          const disabled = key === 'cold' && Boolean(coldDisabled)
 
           return (
             <div key={key}>
@@ -132,15 +115,15 @@ const DynamicFee = ({ referenceItem, fork }: Props) => {
                   <Radio
                     text="Yes"
                     value={'1'}
-                    isChecked={inputs[key] === '1' && !disabled.has(key)}
-                    isDisabled={disabled.has(key)}
+                    isChecked={inputs[key] === '1' && !disabled}
+                    isDisabled={disabled}
                     onChange={() => handleChange(key, '1')}
                   />
                   <Radio
                     text="No"
                     value={'0'}
-                    isChecked={inputs[key] === '0' || disabled.has(key)}
-                    isDisabled={disabled.has(key)}
+                    isChecked={inputs[key] === '0' || disabled}
+                    isDisabled={disabled}
                     onChange={() => handleChange(key, '0')}
                   />
                 </div>
